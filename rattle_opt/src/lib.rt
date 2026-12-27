@@ -1,0 +1,108 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for `zimg` proved ARIB STD-B67 display-referred HLG kernels.
+//! Exports both scalar (`base`) and 8-lane AVX2+FMA (`opt`) batch kernels.
+
+use zimg_base::{arib_b67_fwd_batch_base, arib_b67_inv_batch_base};
+use zimg_opt::{arib_b67_fwd_batch_opt, arib_b67_inv_batch_opt};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn zimg_rattle_arib_b67_fwd_base(
+    sr: &[f32],
+    sg: &[f32],
+    sb: &[f32],
+    dr: &mut [f32],
+    dg: &mut [f32],
+    db: &mut [f32],
+    kr: f32,
+    kg: f32,
+    kb: f32,
+    scale: f32,
+)
+    requires { length sr.now ≡ length sg.now }
+    requires { length sr.now ≡ length sb.now }
+    requires { length sr.now ≡ length dr.old }
+    requires { length sr.now ≡ length dg.old }
+    requires { length sr.now ≡ length db.old }
+    ensures len_r { length dr.new ≡ length dr.old }
+    ensures len_g { length dg.new ≡ length dg.old }
+    ensures len_b { length db.new ≡ length db.old }
+{
+    arib_b67_fwd_batch_base(sr, sg, sb, dr, dg, db, kr, kg, kb, scale);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn zimg_rattle_arib_b67_fwd_opt(
+    sr: &[f32],
+    sg: &[f32],
+    sb: &[f32],
+    dr: &mut [f32],
+    dg: &mut [f32],
+    db: &mut [f32],
+    kr: f32,
+    kg: f32,
+    kb: f32,
+    scale: f32,
+)
+    requires { length sr.now ≡ length sg.now }
+    requires { length sr.now ≡ length sb.now }
+    requires { length sr.now ≡ length dr.old }
+    requires { length sr.now ≡ length dg.old }
+    requires { length sr.now ≡ length db.old }
+    ensures len_r { length dr.new ≡ length dr.old }
+    ensures len_g { length dg.new ≡ length dg.old }
+    ensures len_b { length db.new ≡ length db.old }
+{
+    arib_b67_fwd_batch_opt(sr, sg, sb, dr, dg, db, kr, kg, kb, scale);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn zimg_rattle_arib_b67_inv_base(
+    sr: &[f32],
+    sg: &[f32],
+    sb: &[f32],
+    dr: &mut [f32],
+    dg: &mut [f32],
+    db: &mut [f32],
+    kr: f32,
+    kg: f32,
+    kb: f32,
+    scale: f32,
+)
+    requires { length sr.now ≡ length sg.now }
+    requires { length sr.now ≡ length sb.now }
+    requires { length sr.now ≡ length dr.old }
+    requires { length sr.now ≡ length dg.old }
+    requires { length sr.now ≡ length db.old }
+    ensures len_r { length dr.new ≡ length dr.old }
+    ensures len_g { length dg.new ≡ length dg.old }
+    ensures len_b { length db.new ≡ length db.old }
+{
+    arib_b67_inv_batch_base(sr, sg, sb, dr, dg, db, kr, kg, kb, scale);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn zimg_rattle_arib_b67_inv_opt(
+    sr: &[f32],
+    sg: &[f32],
+    sb: &[f32],
+    dr: &mut [f32],
+    dg: &mut [f32],
+    db: &mut [f32],
+    kr: f32,
+    kg: f32,
+    kb: f32,
+    scale: f32,
+)
+    requires { length sr.now ≡ length sg.now }
+    requires { length sr.now ≡ length sb.now }
+    requires { length sr.now ≡ length dr.old }
+    requires { length sr.now ≡ length dg.old }
+    requires { length sr.now ≡ length db.old }
+    ensures len_r { length dr.new ≡ length dr.old }
+    ensures len_g { length dg.new ≡ length dg.old }
+    ensures len_b { length db.new ≡ length db.old }
+{
+    arib_b67_inv_batch_opt(sr, sg, sb, dr, dg, db, kr, kg, kb, scale);
+}

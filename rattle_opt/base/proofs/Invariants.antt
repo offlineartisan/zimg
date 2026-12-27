@@ -1,0 +1,88 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.zimg_base.crate.given use arib_b67_fwd_batch_base-given, arib_b67_inv_batch_base-given
+from Rattle.zimg_base.specs use
+    arib_b67_fwd_ch, arib_b67_fwd_ys_inv, arib_b67_inv_ch, arib_b67_inv_ys, clane_f32, lane_f32
+from RattleIeee.Arithmetic use mul
+from RattleIeee.Float use binary32
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub arib_b67_fwd_batch_base {𝓁} : arib_b67_fwd_batch_base-given {𝓁, _}
+arib_b67_fwd_batch_base = record {
+  loop-i = λ now.
+      (now.i ≤ now.n)
+      × (length now.dr.old ≡ length now.args.dr.old)
+      × (length now.dg.old ≡ length now.args.dg.old)
+      × (length now.db.old ≡ length now.args.db.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.dr.old k
+          ≡ arib_b67_fwd_ch
+              (mul binary32 (lane_f32 now.sr.now k) now.scale)
+              (arib_b67_fwd_ys_inv
+                  (lane_f32 now.sr.now k)
+                  (lane_f32 now.sg.now k)
+                  (lane_f32 now.sb.now k)
+                  now.kr now.kg now.kb now.scale))
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.dg.old k
+          ≡ arib_b67_fwd_ch
+              (mul binary32 (lane_f32 now.sg.now k) now.scale)
+              (arib_b67_fwd_ys_inv
+                  (lane_f32 now.sr.now k)
+                  (lane_f32 now.sg.now k)
+                  (lane_f32 now.sb.now k)
+                  now.kr now.kg now.kb now.scale))
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.db.old k
+          ≡ arib_b67_fwd_ch
+              (mul binary32 (lane_f32 now.sb.now k) now.scale)
+              (arib_b67_fwd_ys_inv
+                  (lane_f32 now.sr.now k)
+                  (lane_f32 now.sg.now k)
+                  (lane_f32 now.sb.now k)
+                  now.kr now.kg now.kb now.scale));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub arib_b67_inv_batch_base {𝓁} : arib_b67_inv_batch_base-given {𝓁, _}
+arib_b67_inv_batch_base = record {
+  loop-i = λ now.
+      (now.i ≤ now.n)
+      × (length now.dr.old ≡ length now.args.dr.old)
+      × (length now.dg.old ≡ length now.args.dg.old)
+      × (length now.db.old ≡ length now.args.db.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.dr.old k
+          ≡ arib_b67_inv_ch
+              (lane_f32 now.sr.now k)
+              (arib_b67_inv_ys
+                  (lane_f32 now.sr.now k)
+                  (lane_f32 now.sg.now k)
+                  (lane_f32 now.sb.now k)
+                  now.kr now.kg now.kb)
+              now.scale)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.dg.old k
+          ≡ arib_b67_inv_ch
+              (lane_f32 now.sg.now k)
+              (arib_b67_inv_ys
+                  (lane_f32 now.sr.now k)
+                  (lane_f32 now.sg.now k)
+                  (lane_f32 now.sb.now k)
+                  now.kr now.kg now.kb)
+              now.scale)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.db.old k
+          ≡ arib_b67_inv_ch
+              (lane_f32 now.sb.now k)
+              (arib_b67_inv_ys
+                  (lane_f32 now.sr.now k)
+                  (lane_f32 now.sg.now k)
+                  (lane_f32 now.sb.now k)
+                  now.kr now.kg now.kb)
+              now.scale);
+  loop-i-measure = λ now. now.n - now.i;
+}

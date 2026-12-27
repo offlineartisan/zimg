@@ -1,0 +1,202 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use List, bit_and
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.core.specs.Numbers.F64.Plain use greatest
+from Rattle.core.specs.Numbers.Int use signed
+from Rattle.dsp_core.specs.Lemmas.Canon use canon, canon-idem, greatest-canon-l
+from Rattle.zimg_base.crate.needs use
+    arib_b67_fwd_batch_base-loop-i-preserved-goal, arib_b67_inv_batch_base-loop-i-preserved-goal,
+    arib_ln_f32-returns-goal, arib_pow_const_f32-returns-goal
+from Rattle.zimg_base.specs use
+    arib_b67_fwd_ch, arib_b67_fwd_ys_inv, arib_b67_inv_ch, arib_b67_inv_oetf_spec,
+    arib_b67_inv_ys, arib_pow_const_spec, clane_f32, dot3_fma32, flt_min32, lane_f32, ln_eu_spec,
+    ln_m_spec, ln_mant_spec
+from RattleIeee.Arithmetic use mul
+from RattleIeee.Bits use of_bits, to_bits
+from RattleIeee.Float use Float, binary32, canonical_nan, canonicalize
+from RattleIntegers.Integer use floor_div
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_or, get_or-map, length, lengths, set
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic =
+    (with_elements, auto, canon, greatest-canon-l, bit_and-two-pow-sub-one, lanes, elements, lengths)
+
+pub greatest_flt_min_canon : (a b : Float) → canonicalize a ≡ b → greatest a flt_min32 ≡ greatest b flt_min32
+greatest_flt_min_canon a b eq =
+    let h1 : greatest a flt_min32 ≡ greatest (canonicalize a) flt_min32 = grind in
+    h1 ∙ ap (λ z. greatest z flt_min32) eq
+
+pub mant_bits_eq : (ua : ℕ) → (bit_and ua 8388607 + 1060439283) % 2 ^ 32 ≡ (ua % 2 ^ 23) + 1060439283
+mant_bits_eq ua =
+    let h1 : bit_and ua 8388607 ≡ ua % 2 ^ 23 = bit_and-two-pow-sub-one 23 ua in
+    grind only (h1)
+
+pub lane_from_elem : (xs : List Float) (k : ℕ) (v : Float) → get_elem? xs k ≡ some v → lane_f32 xs k ≡ v
+lane_from_elem [] _ _ eq = absurd (cc only (eq))
+lane_from_elem (x ∷ _) zero v eq = cc only (eq)
+lane_from_elem (_ ∷ xs) (suc k) v eq = lane_from_elem xs k v eq
+
+pub clane_set_same :
+    (xs : List Float) (i k : ℕ) (v : Float) → k ≡ i → i < length xs
+    → clane_f32 (set xs i v) k ≡ canonicalize v
+clane_set_same xs i k v eq lt =
+    let h1 : get_or (set xs i v) k canonical_nan ≡ v = grind only (elements, eq, lt) in
+    ap canonicalize h1
+
+pub clane_set_other :
+    (xs : List Float) (i k : ℕ) (v : Float) → k < i → i < length xs
+    → clane_f32 (set xs i v) k ≡ clane_f32 xs k
+clane_set_other xs i k v lt1 lt2 =
+    let h1 : get_or (set xs i v) k canonical_nan ≡ get_or xs k canonical_nan = grind only (elements, lt1, lt2) in
+    ap canonicalize h1
+
+pub arib_ln_f32-returns {𝓁} : arib_ln_f32-returns-goal {𝓁}
+arib_ln_f32-returns known =
+    let ua_eq : known.wrapping_sub-ua.result ≡ (to_bits binary32 known.max-xc.result + (2 ^ 32 - 0x3f3504f3)) % 2 ^ 32 =
+      grind only (known.wrapping_sub-ua.ensures.value, known.to_bits-u.ensures.value) in
+    let eu_eq : known.wrapping_shr-eu_i.result ≡ ln_eu_spec known.max-xc.result =
+      known.wrapping_shr-eu_i.ensures.value
+      ∙ ap (λ z. floor_div z (2 ^ 23)) (known.cast_signed.ensures.value ∙ ap (signed 32) ua_eq) in
+    let m_eq : known.from_bits-m.result ≡ ln_m_spec known.max-xc.result =
+      known.from_bits-m.ensures.value
+      ∙ ap (of_bits binary32) (known.wrapping_add.ensures.value ∙ mant_bits_eq known.wrapping_sub-ua.result ∙ ap (λ u. (u % 2 ^ 23) + 0x3f3504f3) ua_eq) in
+    let lnm_eq : canonicalize known.ln_mant_f32-ln_m.result ≡ ln_mant_spec (ln_m_spec known.max-xc.result) =
+      known.ln_mant_f32-ln_m.ensures.value ∙ ap ln_mant_spec m_eq in
+    let hmax : known.max-xc.result ≡ greatest known.args.x flt_min32 = known.max-xc.ensures.value in
+    grind only (known.mul_add.ensures.value, known.i32_to_f32-eu.ensures.value, eu_eq, lnm_eq, hmax, canon)
+
+pub arib_pow_const_f32-returns {𝓁} : arib_pow_const_f32-returns-goal {𝓁}
+arib_pow_const_f32-returns known =
+    let ua_eq : known.wrapping_sub-ua.result ≡ (to_bits binary32 known.max-xc.result + (2 ^ 32 - 0x3f3504f3)) % 2 ^ 32 =
+      grind only (known.wrapping_sub-ua.ensures.value, known.to_bits-u.ensures.value) in
+    let eu_eq : known.wrapping_shr-eu_i.result ≡ ln_eu_spec known.max-xc.result =
+      known.wrapping_shr-eu_i.ensures.value
+      ∙ ap (λ z. floor_div z (2 ^ 23)) (known.cast_signed.ensures.value ∙ ap (signed 32) ua_eq) in
+    let m_eq : known.from_bits-m.result ≡ ln_m_spec known.max-xc.result =
+      known.from_bits-m.ensures.value
+      ∙ ap (of_bits binary32) (known.wrapping_add.ensures.value ∙ mant_bits_eq known.wrapping_sub-ua.result ∙ ap (λ u. (u % 2 ^ 23) + 0x3f3504f3) ua_eq) in
+    let lnm_eq : canonicalize known.ln_mant_f32-ln_m.result ≡ ln_mant_spec (ln_m_spec known.max-xc.result) =
+      known.ln_mant_f32-ln_m.ensures.value ∙ ap ln_mant_spec m_eq in
+    let hmax : known.max-xc.result ≡ greatest known.args.x flt_min32 = known.max-xc.ensures.value in
+    grind only (
+      known.i32_to_f32-eu.ensures.value, eu_eq, lnm_eq, hmax, canon,
+      known.mul32-eh.ensures.value, known.sub32-neg_eh.ensures.value,
+      known.mul_add-el1.ensures.value, known.mul_add-el.ensures.value,
+      known.add32-km.ensures.value, known.sub32-k.ensures.value,
+      known.to_bits.ensures.value, known.cast_signed-2.ensures.value,
+      known.wrapping_sub-ki.ensures.value, known.sub32-eh_rem.ensures.value,
+      known.mul_add.ensures.value, known.add32-f0.ensures.value,
+      known.add32-dkm.ensures.value, known.sub32-dk.ensures.value,
+      known.to_bits-2.ensures.value, known.cast_signed-3.ensures.value,
+      known.wrapping_sub-dki.ensures.value, known.sub32-f.ensures.value,
+      known.wrapping_add-k_tot.ensures.value, known.exp2_poly_f32.ensures.value,
+      known.pow2i_f32.ensures.value, known.mul32.ensures.value
+    )
+
+pub arib_b67_fwd_batch_base-loop-i-preserved {𝓁} : arib_b67_fwd_batch_base-loop-i-preserved-goal {𝓁}
+arib_b67_fwd_batch_base-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let hi_bound : known.i.result ≤ known.len-n.result = omega (known.loop-i-test.is, known.i.is) in
+    let hlen_r : length (set known.loop-i.dr i known.arib_b67_oetf_f32-dr.result) ≡ length known.args.dr.old =
+      grind only (lengths, inv.1) in
+    let hlen_g : length (set known.loop-i.dg i known.arib_b67_oetf_f32-dg.result) ≡ length known.args.dg.old =
+      grind only (lengths, inv.2) in
+    let hlen_b : length (set known.loop-i.db i known.arib_b67_oetf_f32-db.result) ≡ length known.args.db.old =
+      grind only (lengths, inv.3) in
+    let ilt_r : i < length known.loop-i.dr = omega (known.loop-i-test.is, known.len-n.ensures.value, known.requires.unnamed-3, inv.1) in
+    let ilt_g : i < length known.loop-i.dg = omega (known.loop-i-test.is, known.len-n.ensures.value, known.requires.unnamed-4, inv.2) in
+    let ilt_b : i < length known.loop-i.db = omega (known.loop-i-test.is, known.len-n.ensures.value, known.requires.unnamed-5, inv.3) in
+    let hdot : canonicalize known.dot3_fma32.result ≡ dot3_fma32 known.args.kr known.args.kg known.args.kb (mul binary32 known.element-sr.value known.args.scale) (mul binary32 known.element-sg.value known.args.scale) (mul binary32 known.element-sb.value known.args.scale) =
+      known.dot3_fma32.ensures.value ∙ grind only (known.mul32-r.ensures.value, known.mul32-g.ensures.value, known.mul32-b.ensures.value, canon) in
+    let hyd : known.max-yd.result ≡ greatest (dot3_fma32 known.args.kr known.args.kg known.args.kb (mul binary32 known.element-sr.value known.args.scale) (mul binary32 known.element-sg.value known.args.scale) (mul binary32 known.element-sb.value known.args.scale)) flt_min32 =
+      known.max-yd.ensures.value ∙ greatest_flt_min_canon _ _ hdot in
+    (hi_bound, hlen_r, hlen_g, hlen_b,
+      (λ k hk.
+        let cs : (k < i) ⊎ (k ≡ i) = omega (hk, known.i.is) in
+        elim cs
+          [ inl lt ↦ clane_set_other known.loop-i.dr i k known.arib_b67_oetf_f32-dr.result lt ilt_r ∙ inv.4 k lt
+          | inr eq ↦
+              let hkr = lane_from_elem known.args.sr.now k known.element-sr.value (ap (get_elem? known.args.sr.now) eq ∙ known.element-sr.is) in
+              let hkg = lane_from_elem known.args.sg.now k known.element-sg.value (ap (get_elem? known.args.sg.now) eq ∙ known.element-sg.is) in
+              let hkb = lane_from_elem known.args.sb.now k known.element-sb.value (ap (get_elem? known.args.sb.now) eq ∙ known.element-sb.is) in
+              clane_set_same known.loop-i.dr i k known.arib_b67_oetf_f32-dr.result eq ilt_r
+              ∙ grind only (hkr, hkg, hkb, hyd, canon, known.mul32-r.ensures.value, known.arib_b67_oetf_f32-dr.ensures.value, known.mul32.ensures.value, known.arib_pow_const_f32-ys_inv.ensures.value) ]),
+      (λ k hk.
+        let cs : (k < i) ⊎ (k ≡ i) = omega (hk, known.i.is) in
+        elim cs
+          [ inl lt ↦ clane_set_other known.loop-i.dg i k known.arib_b67_oetf_f32-dg.result lt ilt_g ∙ inv.5 k lt
+          | inr eq ↦
+              let hkr = lane_from_elem known.args.sr.now k known.element-sr.value (ap (get_elem? known.args.sr.now) eq ∙ known.element-sr.is) in
+              let hkg = lane_from_elem known.args.sg.now k known.element-sg.value (ap (get_elem? known.args.sg.now) eq ∙ known.element-sg.is) in
+              let hkb = lane_from_elem known.args.sb.now k known.element-sb.value (ap (get_elem? known.args.sb.now) eq ∙ known.element-sb.is) in
+              clane_set_same known.loop-i.dg i k known.arib_b67_oetf_f32-dg.result eq ilt_g
+              ∙ grind only (hkr, hkg, hkb, hyd, canon, known.mul32-g.ensures.value, known.arib_b67_oetf_f32-dg.ensures.value, known.mul32-2.ensures.value, known.arib_pow_const_f32-ys_inv.ensures.value) ]),
+      (λ k hk.
+        let cs : (k < i) ⊎ (k ≡ i) = omega (hk, known.i.is) in
+        elim cs
+          [ inl lt ↦ clane_set_other known.loop-i.db i k known.arib_b67_oetf_f32-db.result lt ilt_b ∙ inv.6 k lt
+          | inr eq ↦
+              let hkr = lane_from_elem known.args.sr.now k known.element-sr.value (ap (get_elem? known.args.sr.now) eq ∙ known.element-sr.is) in
+              let hkg = lane_from_elem known.args.sg.now k known.element-sg.value (ap (get_elem? known.args.sg.now) eq ∙ known.element-sg.is) in
+              let hkb = lane_from_elem known.args.sb.now k known.element-sb.value (ap (get_elem? known.args.sb.now) eq ∙ known.element-sb.is) in
+              clane_set_same known.loop-i.db i k known.arib_b67_oetf_f32-db.result eq ilt_b
+              ∙ grind only (hkr, hkg, hkb, hyd, canon, known.mul32-b.ensures.value, known.arib_b67_oetf_f32-db.ensures.value, known.mul32-3.ensures.value, known.arib_pow_const_f32-ys_inv.ensures.value) ]))
+
+pub arib_b67_inv_batch_base-loop-i-preserved {𝓁} : arib_b67_inv_batch_base-loop-i-preserved-goal {𝓁}
+arib_b67_inv_batch_base-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let hi_bound : known.i.result ≤ known.len-n.result = omega (known.loop-i-test.is, known.i.is) in
+    let hlen_r : length (set known.loop-i.dr i known.mul32-dr.result) ≡ length known.args.dr.old =
+      grind only (lengths, inv.1) in
+    let hlen_g : length (set known.loop-i.dg i known.mul32-dg.result) ≡ length known.args.dg.old =
+      grind only (lengths, inv.2) in
+    let hlen_b : length (set known.loop-i.db i known.mul32-db.result) ≡ length known.args.db.old =
+      grind only (lengths, inv.3) in
+    let ilt_r : i < length known.loop-i.dr = omega (known.loop-i-test.is, known.len-n.ensures.value, known.requires.unnamed-3, inv.1) in
+    let ilt_g : i < length known.loop-i.dg = omega (known.loop-i-test.is, known.len-n.ensures.value, known.requires.unnamed-4, inv.2) in
+    let ilt_b : i < length known.loop-i.db = omega (known.loop-i-test.is, known.len-n.ensures.value, known.requires.unnamed-5, inv.3) in
+    let hdot : canonicalize known.dot3_fma32.result ≡ dot3_fma32 known.args.kr known.args.kg known.args.kb (arib_b67_inv_oetf_spec known.element-sr.value) (arib_b67_inv_oetf_spec known.element-sg.value) (arib_b67_inv_oetf_spec known.element-sb.value) =
+      known.dot3_fma32.ensures.value ∙ grind only (known.arib_b67_inv_oetf_f32-r.ensures.value, known.arib_b67_inv_oetf_f32-g.ensures.value, known.arib_b67_inv_oetf_f32-b.ensures.value, canon) in
+    let hys : known.max-ys.result ≡ greatest (dot3_fma32 known.args.kr known.args.kg known.args.kb (arib_b67_inv_oetf_spec known.element-sr.value) (arib_b67_inv_oetf_spec known.element-sg.value) (arib_b67_inv_oetf_spec known.element-sb.value)) flt_min32 =
+      known.max-ys.ensures.value ∙ greatest_flt_min_canon _ _ hdot in
+    (hi_bound, hlen_r, hlen_g, hlen_b,
+      (λ k hk.
+        let cs : (k < i) ⊎ (k ≡ i) = omega (hk, known.i.is) in
+        elim cs
+          [ inl lt ↦ clane_set_other known.loop-i.dr i k known.mul32-dr.result lt ilt_r ∙ inv.4 k lt
+          | inr eq ↦
+              let hkr = lane_from_elem known.args.sr.now k known.element-sr.value (ap (get_elem? known.args.sr.now) eq ∙ known.element-sr.is) in
+              let hkg = lane_from_elem known.args.sg.now k known.element-sg.value (ap (get_elem? known.args.sg.now) eq ∙ known.element-sg.is) in
+              let hkb = lane_from_elem known.args.sb.now k known.element-sb.value (ap (get_elem? known.args.sb.now) eq ∙ known.element-sb.is) in
+              clane_set_same known.loop-i.dr i k known.mul32-dr.result eq ilt_r
+              ∙ grind only (hkr, hkg, hkb, hys, canon, known.arib_b67_inv_oetf_f32-r.ensures.value, known.mul32.ensures.value, known.mul32-dr.ensures.value, known.arib_pow_const_f32-ys_p.ensures.value) ]),
+      (λ k hk.
+        let cs : (k < i) ⊎ (k ≡ i) = omega (hk, known.i.is) in
+        elim cs
+          [ inl lt ↦ clane_set_other known.loop-i.dg i k known.mul32-dg.result lt ilt_g ∙ inv.5 k lt
+          | inr eq ↦
+              let hkr = lane_from_elem known.args.sr.now k known.element-sr.value (ap (get_elem? known.args.sr.now) eq ∙ known.element-sr.is) in
+              let hkg = lane_from_elem known.args.sg.now k known.element-sg.value (ap (get_elem? known.args.sg.now) eq ∙ known.element-sg.is) in
+              let hkb = lane_from_elem known.args.sb.now k known.element-sb.value (ap (get_elem? known.args.sb.now) eq ∙ known.element-sb.is) in
+              clane_set_same known.loop-i.dg i k known.mul32-dg.result eq ilt_g
+              ∙ grind only (hkr, hkg, hkb, hys, canon, known.arib_b67_inv_oetf_f32-g.ensures.value, known.mul32-2.ensures.value, known.mul32-dg.ensures.value, known.arib_pow_const_f32-ys_p.ensures.value) ]),
+      (λ k hk.
+        let cs : (k < i) ⊎ (k ≡ i) = omega (hk, known.i.is) in
+        elim cs
+          [ inl lt ↦ clane_set_other known.loop-i.db i k known.mul32-db.result lt ilt_b ∙ inv.6 k lt
+          | inr eq ↦
+              let hkr = lane_from_elem known.args.sr.now k known.element-sr.value (ap (get_elem? known.args.sr.now) eq ∙ known.element-sr.is) in
+              let hkg = lane_from_elem known.args.sg.now k known.element-sg.value (ap (get_elem? known.args.sg.now) eq ∙ known.element-sg.is) in
+              let hkb = lane_from_elem known.args.sb.now k known.element-sb.value (ap (get_elem? known.args.sb.now) eq ∙ known.element-sb.is) in
+              clane_set_same known.loop-i.db i k known.mul32-db.result eq ilt_b
+              ∙ grind only (hkr, hkg, hkb, hys, canon, known.arib_b67_inv_oetf_f32-b.ensures.value, known.mul32-3.ensures.value, known.mul32-db.ensures.value, known.arib_pow_const_f32-ys_p.ensures.value) ]))

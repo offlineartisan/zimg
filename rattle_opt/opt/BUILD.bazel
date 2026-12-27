@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "zimg_opt",
+    deps = [
+        "//base:zimg_base",
+        "@rattle//library/std",
+        "@rattle_dsp_proofs//dsp_core",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+rattle_test(
+    name = "zimg_opt_test",
+    size = "small",
+    crate = ":zimg_opt",
+)

@@ -1,0 +1,337 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved scalar IEEE-754 binary32 ARIB STD-B67 display-referred HLG kernels.
+//! Reuses `@rattle_dsp_proofs//dsp_core` (`add32`, `sub32`, `mul32`, `dot3_fma32`, `sqrt32_total`).
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+
+use dsp_core::{add32, dot3_fma32, mul32, sqrt32_total, sub32};
+
+ghost { from RattleIeee.Arithmetic use mul };
+ghost { from RattleIeee.Convert use of_int };
+ghost { from RattleIeee.Float use binary32, canonicalize };
+
+const FLT_MIN_F: f32 = 1.17549435e-38_f32; // 0x00800000
+const ONE_F: f32 = 1.0_f32;
+const THREE_F: f32 = 3.0_f32;
+const TWELVE_F: f32 = 12.0_f32;
+const HALF_F: f32 = 0.5_f32;
+const MAGIC_F: f32 = 12582912.0_f32; // 0x4b400000 = 1.5 * 2^23
+const MAGIC_I: i32 = 0x4b40_0000_i32;
+
+const LN2_F: f32 = 0.693147182_f32; // 0x3f317218
+const EXP2_LO_F: f32 = -126.0_f32;
+const EXP2_HI_F: f32 = 127.0_f32;
+
+const LN_C0: f32 = -0.49999994_f32; // 0xbefffffe
+const LN_C1: f32 = 0.333336592_f32; // 0x3eaaab18
+const LN_C2: f32 = -0.250016093_f32; // 0xbe80021c
+const LN_C3: f32 = 0.199731052_f32; // 0x3e4c864c
+const LN_C4: f32 = -0.165750474_f32; // 0xbe29ba7e
+const LN_C5: f32 = 0.148064598_f32; // 0x3e179e3f
+const LN_C6: f32 = -0.142577946_f32; // 0xbe11fff4
+const LN_C7: f32 = 0.0900420249_f32; // 0x3db867f4
+
+const EXP2_C0: f32 = 0.693147182_f32; // 0x3f317218
+const EXP2_C1: f32 = 0.240226507_f32; // 0x3e75fdf0
+const EXP2_C2: f32 = 0.0555035695_f32; // 0x3d6357b6
+const EXP2_C3: f32 = 0.00961805694_f32; // 0x3c1d950e
+const EXP2_C4: f32 = 0.00133908668_f32; // 0x3aaf844b
+const EXP2_C5: f32 = 0.000154614463_f32; // 0x39222001
+
+const B67_A: f32 = 0.178832769_f32; // 0x3e371ff0
+const B67_B: f32 = 0.284668922_f32; // 0x3e91c020
+const B67_C: f32 = 0.559910715_f32; // 0x3f0f564f
+const B67_NEG_B: f32 = -0.284668922_f32; // 0xbe91c020
+const B67_INV_A_LN2: f32 = 8.06728554_f32; // 0x4101139a
+const B67_NEG_C_A_LN2: f32 = -4.51695967_f32; // 0xc0908aef
+const ONE_THIRD: f32 = 0.333333343_f32; // 0x3eaaaaab
+const ONE_TWELFTH: f32 = 0.0833333358_f32; // 0x3daaaaab
+
+const NEG_SIXTH_HI: f32 = -0.166666672_f32; // 0xbe2aaaab
+const NEG_SIXTH_LO: f32 = 4.96705388e-09_f32; // 0x31aaaaab
+const NEG_INV_6LN2: f32 = -0.240449175_f32; // 0xbe76384f
+
+const FIFTH_HI: f32 = 0.200000003_f32; // 0x3e4ccccd
+const FIFTH_LO: f32 = -2.98023228e-09_f32; // 0xb14ccccd
+const INV_5LN2: f32 = 0.288539022_f32; // 0x3e93bb63
+
+#[inline(always)]
+pub fn pow2i_f32(q: i32) -> f32
+    ensures { result ≡ specs.pow2i_spec q }
+{
+    let bits = q.wrapping_add(127).wrapping_shl(23).cast_unsigned();
+    f32::from_bits(bits)
+}
+
+#[inline(always)]
+pub fn i32_to_f32(x: i32) -> f32
+    ensures { result ≡ of_int binary32 x }
+{
+    i32x4::from_array([x, 0, 0, 0]).cast::<f32>().to_array()[0]
+}
+
+#[inline(always)]
+pub fn ln_mant_f32(m: f32) -> f32
+    ensures { canonicalize result ≡ specs.ln_mant_spec m }
+{
+    let r = sub32(m, ONE_F);
+    let p6 = LN_C7.mul_add(r, LN_C6);
+    let p5 = p6.mul_add(r, LN_C5);
+    let p4 = p5.mul_add(r, LN_C4);
+    let p3 = p4.mul_add(r, LN_C3);
+    let p2 = p3.mul_add(r, LN_C2);
+    let p1 = p2.mul_add(r, LN_C1);
+    let p0 = p1.mul_add(r, LN_C0);
+    let r2 = mul32(r, r);
+    r2.mul_add(p0, r)
+}
+
+#[inline(always)]
+pub fn arib_ln_f32(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.arib_ln_spec x }
+{
+    let xc = x.max(FLT_MIN_F);
+    let u = xc.to_bits();
+    let ua = u.wrapping_sub(0x3f35_04f3_u32);
+    let eu_i = ua.cast_signed().wrapping_shr(23);
+    let eu = i32_to_f32(eu_i);
+    let m = f32::from_bits((ua & 0x007f_ffff_u32).wrapping_add(0x3f35_04f3_u32));
+    let ln_m = ln_mant_f32(m);
+    eu.mul_add(LN2_F, ln_m)
+}
+
+#[inline(always)]
+pub fn exp2_poly_f32(f: f32) -> f32
+    ensures { canonicalize result ≡ specs.exp2_poly_spec f }
+{
+    let p4 = EXP2_C5.mul_add(f, EXP2_C4);
+    let p3 = p4.mul_add(f, EXP2_C3);
+    let p2 = p3.mul_add(f, EXP2_C2);
+    let p1 = p2.mul_add(f, EXP2_C1);
+    let p0 = p1.mul_add(f, EXP2_C0);
+    f.mul_add(p0, ONE_F)
+}
+
+#[inline(always)]
+pub fn arib_exp2_f32(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.arib_exp2_spec x }
+{
+    let xc = x.max(EXP2_LO_F).min(EXP2_HI_F);
+    let qm = add32(xc, MAGIC_F);
+    let k = sub32(qm, MAGIC_F);
+    let ki = qm.to_bits().cast_signed().wrapping_sub(MAGIC_I);
+    let f = sub32(xc, k);
+    let pf = exp2_poly_f32(f);
+    let z0 = mul32(pf, pow2i_f32(ki));
+    let z1 = if x < EXP2_LO_F { 0.0_f32 } else { z0 };
+    let z2 = if x > EXP2_HI_F { f32::INFINITY } else { z1 };
+    if x.is_nan() { x } else { z2 }
+}
+
+#[inline(always)]
+pub fn arib_pow_const_f32(x: f32, p_hi: f32, p_lo: f32, p_over_ln2: f32) -> f32
+    ensures { canonicalize result ≡ specs.arib_pow_const_spec x p_hi p_lo p_over_ln2 }
+{
+    let xc = x.max(FLT_MIN_F);
+    let u = xc.to_bits();
+    let ua = u.wrapping_sub(0x3f35_04f3_u32);
+    let eu_i = ua.cast_signed().wrapping_shr(23);
+    let eu = i32_to_f32(eu_i);
+    let m = f32::from_bits((ua & 0x007f_ffff_u32).wrapping_add(0x3f35_04f3_u32));
+    let ln_m = ln_mant_f32(m);
+    let eh = mul32(eu, p_hi);
+    let neg_eh = sub32(0.0_f32, eh);
+    let el1 = eu.mul_add(p_hi, neg_eh);
+    let el = eu.mul_add(p_lo, el1);
+    let km = add32(eh, MAGIC_F);
+    let k = sub32(km, MAGIC_F);
+    let ki = km.to_bits().cast_signed().wrapping_sub(MAGIC_I);
+    let eh_rem = sub32(eh, k);
+    let f0 = add32(eh_rem, ln_m.mul_add(p_over_ln2, el));
+    let dkm = add32(f0, MAGIC_F);
+    let dk = sub32(dkm, MAGIC_F);
+    let dki = dkm.to_bits().cast_signed().wrapping_sub(MAGIC_I);
+    let f = sub32(f0, dk);
+    let k_tot = ki.wrapping_add(dki);
+    mul32(exp2_poly_f32(f), pow2i_f32(k_tot))
+}
+
+#[inline(always)]
+pub fn arib_b67_oetf_f32(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.arib_b67_oetf_spec x }
+{
+    let xc = x.max(0.0_f32);
+    let lo = sqrt32_total(mul32(THREE_F, xc));
+    let arg = TWELVE_F.mul_add(xc, B67_NEG_B);
+    let hi = B67_A.mul_add(arib_ln_f32(arg), B67_C);
+    if xc <= ONE_TWELFTH { lo } else { hi }
+}
+
+#[inline(always)]
+pub fn arib_b67_inv_oetf_f32(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.arib_b67_inv_oetf_spec x }
+{
+    let xc = x.max(0.0_f32);
+    let lo = mul32(mul32(xc, xc), ONE_THIRD);
+    let arg = xc.mul_add(B67_INV_A_LN2, B67_NEG_C_A_LN2);
+    let hi = mul32(add32(arib_exp2_f32(arg), B67_B), ONE_TWELFTH);
+    if xc <= HALF_F { lo } else { hi }
+}
+
+pub fn arib_b67_fwd_batch_base(
+    sr: &[f32],
+    sg: &[f32],
+    sb: &[f32],
+    dr: &mut [f32],
+    dg: &mut [f32],
+    db: &mut [f32],
+    kr: f32,
+    kg: f32,
+    kb: f32,
+    scale: f32,
+)
+    requires { length sr.now ≡ length sg.now }
+    requires { length sr.now ≡ length sb.now }
+    requires { length sr.now ≡ length dr.old }
+    requires { length sr.now ≡ length dg.old }
+    requires { length sr.now ≡ length db.old }
+    ensures len_r { length dr.new ≡ length dr.old }
+    ensures len_g { length dg.new ≡ length dg.old }
+    ensures len_b { length db.new ≡ length db.old }
+    ensures lanes_r {
+        (k : ℕ) → k < length sr.now →
+            specs.clane_f32 dr.new k
+            ≡ specs.arib_b67_fwd_ch
+                (mul binary32 (specs.lane_f32 sr.now k) scale)
+                (specs.arib_b67_fwd_ys_inv
+                    (specs.lane_f32 sr.now k)
+                    (specs.lane_f32 sg.now k)
+                    (specs.lane_f32 sb.now k)
+                    kr kg kb scale)
+    }
+    ensures lanes_g {
+        (k : ℕ) → k < length sr.now →
+            specs.clane_f32 dg.new k
+            ≡ specs.arib_b67_fwd_ch
+                (mul binary32 (specs.lane_f32 sg.now k) scale)
+                (specs.arib_b67_fwd_ys_inv
+                    (specs.lane_f32 sr.now k)
+                    (specs.lane_f32 sg.now k)
+                    (specs.lane_f32 sb.now k)
+                    kr kg kb scale)
+    }
+    ensures lanes_b {
+        (k : ℕ) → k < length sr.now →
+            specs.clane_f32 db.new k
+            ≡ specs.arib_b67_fwd_ch
+                (mul binary32 (specs.lane_f32 sb.now k) scale)
+                (specs.arib_b67_fwd_ys_inv
+                    (specs.lane_f32 sr.now k)
+                    (specs.lane_f32 sg.now k)
+                    (specs.lane_f32 sb.now k)
+                    kr kg kb scale)
+    }
+{
+    let n = sr.len();
+    let mut i: usize = 0;
+    while i < n {
+        let r = mul32(sr[i], scale);
+        let g = mul32(sg[i], scale);
+        let b = mul32(sb[i], scale);
+        let yd = dot3_fma32(kr, kg, kb, r, g, b).max(FLT_MIN_F);
+        let ys_inv = arib_pow_const_f32(yd, NEG_SIXTH_HI, NEG_SIXTH_LO, NEG_INV_6LN2);
+        dr[i] = arib_b67_oetf_f32(mul32(r, ys_inv));
+        dg[i] = arib_b67_oetf_f32(mul32(g, ys_inv));
+        db[i] = arib_b67_oetf_f32(mul32(b, ys_inv));
+        i += 1;
+    }
+}
+
+pub fn arib_b67_inv_batch_base(
+    sr: &[f32],
+    sg: &[f32],
+    sb: &[f32],
+    dr: &mut [f32],
+    dg: &mut [f32],
+    db: &mut [f32],
+    kr: f32,
+    kg: f32,
+    kb: f32,
+    scale: f32,
+)
+    requires { length sr.now ≡ length sg.now }
+    requires { length sr.now ≡ length sb.now }
+    requires { length sr.now ≡ length dr.old }
+    requires { length sr.now ≡ length dg.old }
+    requires { length sr.now ≡ length db.old }
+    ensures len_r { length dr.new ≡ length dr.old }
+    ensures len_g { length dg.new ≡ length dg.old }
+    ensures len_b { length db.new ≡ length db.old }
+    ensures lanes_r {
+        (k : ℕ) → k < length sr.now →
+            specs.clane_f32 dr.new k
+            ≡ specs.arib_b67_inv_ch
+                (specs.lane_f32 sr.now k)
+                (specs.arib_b67_inv_ys
+                    (specs.lane_f32 sr.now k)
+                    (specs.lane_f32 sg.now k)
+                    (specs.lane_f32 sb.now k)
+                    kr kg kb)
+                scale
+    }
+    ensures lanes_g {
+        (k : ℕ) → k < length sr.now →
+            specs.clane_f32 dg.new k
+            ≡ specs.arib_b67_inv_ch
+                (specs.lane_f32 sg.now k)
+                (specs.arib_b67_inv_ys
+                    (specs.lane_f32 sr.now k)
+                    (specs.lane_f32 sg.now k)
+                    (specs.lane_f32 sb.now k)
+                    kr kg kb)
+                scale
+    }
+    ensures lanes_b {
+        (k : ℕ) → k < length sr.now →
+            specs.clane_f32 db.new k
+            ≡ specs.arib_b67_inv_ch
+                (specs.lane_f32 sb.now k)
+                (specs.arib_b67_inv_ys
+                    (specs.lane_f32 sr.now k)
+                    (specs.lane_f32 sg.now k)
+                    (specs.lane_f32 sb.now k)
+                    kr kg kb)
+                scale
+    }
+{
+    let n = sr.len();
+    let mut i: usize = 0;
+    while i < n {
+        let r = arib_b67_inv_oetf_f32(sr[i]);
+        let g = arib_b67_inv_oetf_f32(sg[i]);
+        let b = arib_b67_inv_oetf_f32(sb[i]);
+        let ys = dot3_fma32(kr, kg, kb, r, g, b).max(FLT_MIN_F);
+        let ys_p = arib_pow_const_f32(ys, FIFTH_HI, FIFTH_LO, INV_5LN2);
+        dr[i] = mul32(mul32(r, ys_p), scale);
+        dg[i] = mul32(mul32(g, ys_p), scale);
+        db[i] = mul32(mul32(b, ys_p), scale);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_arib_b67_base_smoke()
+{
+    let sr = [0.0_f32, 0.083333336_f32, 0.2_f32, 1.0_f32];
+    let sg = [0.0_f32, 0.083333336_f32, 0.5_f32, 1.0_f32];
+    let sb = [0.0_f32, 0.083333336_f32, 0.1_f32, 1.0_f32];
+    let mut dr = [0.0_f32; 4];
+    let mut dg = [0.0_f32; 4];
+    let mut db = [0.0_f32; 4];
+    arib_b67_fwd_batch_base(&sr, &sg, &sb, &mut dr, &mut dg, &mut db, 0.2627_f32, 0.6780_f32, 0.0593_f32, 1.0_f32);
+    assert!(dr[0] == 0.0_f32);
+    assert!(dr[3] > 0.99_f32 && dr[3] < 1.01_f32);
+}

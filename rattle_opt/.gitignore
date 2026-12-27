@@ -1,0 +1,7 @@
+bazel-*
+build/
+.bazelrc.local
+MODULE.bazel.lock
+
+harness/bench_zimg_base
+harness/test_rattle_ffi

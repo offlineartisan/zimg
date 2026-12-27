@@ -1,0 +1,10 @@
+-- Re-export exact IEEE-754 binary32 specs from `zimg_base` (zero duplication).
+pub from Rattle.zimg_base.specs use
+    arib_b67_fwd_ch, arib_b67_fwd_ys_inv, arib_b67_inv_ch, arib_b67_inv_oetf_spec,
+    arib_b67_inv_ys, arib_b67_oetf_spec, arib_exp2_spec, arib_ln_spec, arib_pow_const_spec,
+    b67_a32, b67_b32, b67_c32, b67_inv_a_ln2_32, b67_neg_b32, b67_neg_c_a_ln2_32, clane_f32,
+    dot3_fma32, exp2_c0, exp2_c1, exp2_c2, exp2_c3, exp2_c4, exp2_c5, exp2_hi32, exp2_lo32,
+    exp2_poly_spec, f32_to_i32_bits, f32_to_u32_bits, flt_min32, half32, inf32, lane_f32, lane_z,
+    ln2_32, ln_c0, ln_c1, ln_c2, ln_c3, ln_c4, ln_c5, ln_c6, ln_c7, ln_eu_spec, ln_m_spec,
+    ln_mant_spec, magic_f32, magic_i32, one32, one_third32, one_twelfth32, pow2i_spec, three32,
+    twelve32, zero32
