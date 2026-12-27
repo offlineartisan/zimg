@@ -1,7 +1,7 @@
 # Flow Ledger: `sekrit-twc/zimg`
 
 ## Step 1: Setup & Audit
-- Checkout: `/home/offlineartisan/code/rattle-scratchpad/zimg` (branch `rattle-opt` off `upstream/master` at `61d7ab2`)
+- Checkout: `<repo>` (branch `rattle-opt` off `upstream/master` at `61d7ab2`)
 - License: WTFPL v2 (permissive, root `COPYING`; no per-file headers in target files)
 - CLA/DCO/AI policy: None detected in repo
 - Overlapping open PRs: `#196` touches `ChangeLog`, `doc/example/hdr_example.cpp`, `src/zimg/api/zimg.{cpp,h}` (no overlap with `src/zimg/colorspace/*`)
